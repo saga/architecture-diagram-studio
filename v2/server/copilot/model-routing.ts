@@ -12,7 +12,7 @@
  * request and the bill on the same model.
  */
 
-import type { ProviderConfig } from "@microsoft/copilot-sdk";
+import type { NamedProviderConfig, ProviderModelConfig } from "@microsoft/copilot-sdk";
 
 export type CopilotProviderMode = "byok" | "github";
 export type CopilotProviderType = "openai" | "azure" | "anthropic";
@@ -94,21 +94,36 @@ function headersOf(value: string | undefined): Record<string, string> | undefine
  * serves still goes to the Copilot API — which is why a working `copilot` CLI and a failing Studio
  * request can coexist.
  */
-export function toProviderConfig(provider: CopilotProvider): ProviderConfig | undefined {
+export interface CopilotProviderInference {
+  providers: NamedProviderConfig[];
+  models: ProviderModelConfig[];
+  defaultProvider: string;
+}
+
+export function toProviderConfig(provider: CopilotProvider): CopilotProviderInference | undefined {
   if (provider.mode !== "byok" || !provider.baseUrl) return undefined;
-  const wireModel = provider.wireModel || provider.model;
+  const name = "studio-byok";
+  const modelId = provider.model || provider.wireModel || "default";
   return {
-    type: provider.type,
-    baseUrl: provider.baseUrl,
-    ...(provider.wireApi ? { wireApi: provider.wireApi } : {}),
-    ...(provider.bearerToken ? { bearerToken: provider.bearerToken } : {}),
-    ...(provider.apiKey ? { apiKey: provider.apiKey } : {}),
-    ...(provider.apiKeyCommand ? { apiKeyCommand: provider.apiKeyCommand } : {}),
-    ...(provider.model ? { modelId: provider.model } : {}),
-    ...(wireModel ? { wireModel } : {}),
-    ...(provider.maxPromptTokens ? { maxPromptTokens: provider.maxPromptTokens } : {}),
-    ...(provider.maxOutputTokens ? { maxOutputTokens: provider.maxOutputTokens } : {}),
-    ...(provider.headers ? { headers: provider.headers } : {})
+    providers: [{
+      name,
+      type: provider.type,
+      baseUrl: provider.baseUrl,
+      ...(provider.wireApi ? { wireApi: provider.wireApi } : {}),
+      ...(provider.bearerToken ? { bearerToken: provider.bearerToken } : {}),
+      ...(provider.apiKey ? { apiKey: provider.apiKey } : {}),
+      ...(provider.apiKeyCommand ? { apiKeyCommand: provider.apiKeyCommand } : {}),
+      ...(provider.headers ? { headers: provider.headers } : {})
+    }],
+    models: [{
+      provider: name,
+      id: modelId,
+      modelId: provider.model || modelId,
+      wireModel: provider.wireModel || modelId,
+      ...(provider.maxPromptTokens ? { maxPromptTokens: provider.maxPromptTokens } : {}),
+      ...(provider.maxOutputTokens ? { maxOutputTokens: provider.maxOutputTokens } : {})
+    }],
+    defaultProvider: name
   };
 }
 
@@ -141,7 +156,8 @@ export function chooseRuntimeModel(input: { requested: string; provider: Copilot
   const configured = input.provider.model;
 
   if (input.provider.mode === "byok") {
-    const model = configured || requested;
+    const rawModel = configured || requested;
+    const model = rawModel.includes("/") ? rawModel : "studio-byok/" + rawModel;
     return { model, substituted: Boolean(model && model !== requested), reason: "byok", available };
   }
   if (requested && available.includes(requested)) return { model: requested, substituted: false, reason: "requested", available };
