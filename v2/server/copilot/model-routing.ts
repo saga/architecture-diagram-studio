@@ -103,7 +103,7 @@ export interface CopilotProviderInference {
 export function toProviderConfig(provider: CopilotProvider): CopilotProviderInference | undefined {
   if (provider.mode !== "byok" || !provider.baseUrl) return undefined;
   const name = "studio-byok";
-  const modelId = provider.model || provider.wireModel || "default";
+  const modelId = provider.model?.split("/").pop() || provider.wireModel || "default";
   return {
     providers: [{
       name,
@@ -157,8 +157,10 @@ export function chooseRuntimeModel(input: { requested: string; provider: Copilot
 
   if (input.provider.mode === "byok") {
     const rawModel = configured || requested;
+    const modelId = rawModel.split("/").pop() || rawModel;
     const model = rawModel.includes("/") ? rawModel : "studio-byok/" + rawModel;
-    return { model, substituted: Boolean(model && model !== requested), reason: "byok", available };
+    const substituted = Boolean(model && requested !== model && requested !== modelId);
+    return { model, substituted, reason: "byok", available };
   }
   if (requested && available.includes(requested)) return { model: requested, substituted: false, reason: "requested", available };
   if (configured && available.includes(configured)) return { model: configured, substituted: true, reason: "catalog-default", available };
