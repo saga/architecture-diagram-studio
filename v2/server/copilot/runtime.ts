@@ -166,8 +166,8 @@ export class CopilotRuntime {
   private client: CopilotClient | null = null;
   private clientStart: Promise<CopilotClient> | null = null;
   private modelsCache: { at: number; models: Model[] } | null = null;
-  private modelsInFlight: Promise<ModelInfo[]> | null = null;
-  private modelsRefreshInFlight: Promise<ModelInfo[]> | null = null;
+  private modelsInFlight: Promise<Model[]> | null = null;
+  private modelsRefreshInFlight: Promise<Model[]> | null = null;
   private readonly sessions = new Map<string, RuntimeSession>();
   private readonly sessionLocks = new Map<string, Promise<void>>();
   private readonly turnLocks = new Map<string, Promise<void>>();
@@ -345,7 +345,7 @@ export class CopilotRuntime {
    * isolated short-lived client: the SDK may cache an empty catalog internally, but refreshing
    * a dropdown must not stop the active client or invalidate live conversation sessions.
    */
-  async listModels(options: { refresh?: boolean } = {}): Promise<ModelInfo[]> {
+  async listModels(options: { refresh?: boolean } = {}): Promise<Model[]> {
     const ttl = this.options.modelsCacheTtlMs ?? 5 * 60_000;
     // Normal callers arriving during an explicit refresh share its promise instead of starting
     // a competing query on the long-lived client and potentially overwriting the refreshed cache.
@@ -380,7 +380,7 @@ export class CopilotRuntime {
   }
 
   /** Query the same account/base directory without disturbing the active runtime client. */
-  private async fetchModelsFromIsolatedClient(): Promise<ModelInfo[]> {
+  private async fetchModelsFromIsolatedClient(): Promise<Model[]> {
     const probe = new CopilotClient({
       mode: "empty",
       github: { useLoggedInUser: true },
