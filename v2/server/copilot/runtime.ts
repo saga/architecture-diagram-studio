@@ -1,12 +1,12 @@
 import path from "node:path";
 import os from "node:os";
 import { createHash } from "node:crypto";
-import { CopilotClient, ToolSet } from "@microsoft/copilot-sdk";
+import { CopilotClient, RuntimeConnection, ToolSet } from "@microsoft/copilot-sdk";
 import type {
   CopilotSession,
-  ModelInfo,
-  ResumeSessionConfig,
-  SessionConfig,
+  Model,
+  ResumeSessionOptions,
+  CreateSessionOptions,
   SessionEvent
 } from "@microsoft/copilot-sdk";
 import { chooseRuntimeModel, readCopilotProvider, toProviderConfig, type CopilotProvider, type ModelChoice } from "./model-routing";
@@ -20,7 +20,7 @@ export type Logger = (event: string, fields?: Record<string, unknown>) => Promis
 export interface SessionPreparation {
   configRevisionId: string;
   systemMessage: string;
-  tools: NonNullable<SessionConfig["tools"]>;
+  tools: NonNullable<NonNullable<CreateSessionOptions["tools"]>["definitions"]>;
   workspaceId?: string;
 }
 
@@ -165,7 +165,7 @@ export class CopilotRuntime {
   private baseDirectory: string;
   private client: CopilotClient | null = null;
   private clientStart: Promise<CopilotClient> | null = null;
-  private modelsCache: { at: number; models: ModelInfo[] } | null = null;
+  private modelsCache: { at: number; models: Model[] } | null = null;
   private modelsInFlight: Promise<ModelInfo[]> | null = null;
   private modelsRefreshInFlight: Promise<ModelInfo[]> | null = null;
   private readonly sessions = new Map<string, RuntimeSession>();
@@ -241,8 +241,8 @@ export class CopilotRuntime {
       // "empty" keeps the runtime free of host capabilities: no built-in shell or file tools.
       const client = new CopilotClient({
         mode: "empty",
-        useLoggedInUser: true,
-        baseDirectory: this.baseDirectory
+        github: { useLoggedInUser: true },
+        runtime: RuntimeConnection.forInProcess({ baseDirectory: this.baseDirectory })
       });
       try {
         await client.start();
@@ -383,8 +383,8 @@ export class CopilotRuntime {
   private async fetchModelsFromIsolatedClient(): Promise<ModelInfo[]> {
     const probe = new CopilotClient({
       mode: "empty",
-      useLoggedInUser: true,
-      baseDirectory: this.options.baseDirectory || process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot")
+      github: { useLoggedInUser: true },
+      runtime: RuntimeConnection.forInProcess({ baseDirectory: this.options.baseDirectory || process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot") })
     });
     try {
       await probe.start();
@@ -702,47 +702,44 @@ export class CopilotRuntime {
     // The runtime only leaves the Copilot API when the session itself declares a custom provider;
     // the CLI environment alone is not enough for sessions the SDK hosts over RPC.
     const providerConfig = toProviderConfig(this.provider);
-    const base: ResumeSessionConfig = {
-      streaming: true,
-      ...(providerConfig ? { provider: providerConfig } : {}),
-      availableTools: new ToolSet().addCustom("*"),
-      tools: prepared.tools,
+    const base: ResumeSessionOptions = {
+      events: { streaming: true },
+      ...(providerConfig ? { inference: providerConfig } : {}),
+      tools: {
+        availableTools: new ToolSet().addCustom("*"),
+        definitions: prepared.tools
+      },
       systemMessage: { content: prepared.systemMessage },
-      // Without this callback the SDK emits a permission request and leaves it pending,
-      // which can make sendAndWait hang forever. This runtime uses mode:"empty" and
-      // exposes only Studio-owned custom tools, so approve each tool invocation once;
-      // no ambient shell/filesystem tools are enabled by this session configuration.
-      onPermissionRequest: async (request, invocation) => {
+      permissions: {
         // This app has no human approval UI. Never auto-approve a request that carries
         // managed-policy requirements; explicitly fail closed instead of leaving it pending.
-        const managedApprovalRequired = request.managedApprovalRequired === true;
-        const managedSettingsEnabled = invocation.managedSettingsEnabled === true;
-        if (managedApprovalRequired || managedSettingsEnabled) {
+        onRequest: async (request, invocation) => {
+          const managedApprovalRequired = request.managedApprovalRequired === true;
+          const managedSettingsEnabled = invocation.managedSettingsEnabled === true;
+          if (managedApprovalRequired || managedSettingsEnabled) {
+            this.logDetached("permission.request", {
+              kind: request.kind,
+              decision: "user-not-available",
+              managedApprovalRequired,
+              managedSettingsEnabled
+            });
+            return { kind: "user-not-available" };
+          }
           this.logDetached("permission.request", {
             kind: request.kind,
-            decision: "user-not-available",
-            managedApprovalRequired,
-            managedSettingsEnabled
+            decision: "approve-once"
           });
-          return { kind: "user-not-available" };
+          return { kind: "approve-once" };
         }
-
-        // Permission callbacks must never depend on log storage completing. A slow disk/log
-        // sink here blocks the SDK's permission handshake and can stall sendAndWait.
-        this.logDetached("permission.request", {
-          kind: request.kind,
-          decision: "approve-once"
-        });
-        return { kind: "approve-once" };
       },
-      // This application has no OAuth UI/token broker. Cancel explicitly so an MCP
-      // authentication request cannot remain pending indefinitely inside the SDK.
-      onMcpAuthRequest: async (request) => {
-        this.logDetached("mcp.auth.cancelled", {
-          serverName: request.serverName,
-          reason: request.reason
-        });
-        return { kind: "cancelled" };
+      mcp: {
+        onAuthRequest: async (request) => {
+          this.logDetached("mcp.auth.cancelled", {
+            serverName: request.serverName,
+            reason: request.reason
+          });
+          return { kind: "cancelled" };
+        }
       }
     };
 
@@ -780,8 +777,8 @@ export class CopilotRuntime {
         sessionId: sdkSessionId,
         model: request.model,
         // Opt in on session creation; mode:"empty" otherwise disables automatic compaction.
-        infiniteSessions: { enabled: true, backgroundCompactionThreshold: 0.75, bufferExhaustionThreshold: 0.9 },
-        ...(actualEffort ? { reasoningEffort: actualEffort } : {})
+        state: { infiniteSessions: { enabled: true, backgroundCompactionThreshold: 0.75, bufferExhaustionThreshold: 0.9 } },
+        ...(actualEffort ? { inference: { ...(providerConfig ?? {}), reasoningEffort: actualEffort } } : {})
       }));
       await this.options.log("session.created", {
         conversationId: request.conversationId, sdkSessionId, model: request.model,
