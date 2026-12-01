@@ -1,14 +1,14 @@
 import path from "node:path";
 import os from "node:os";
 import { createHash } from "node:crypto";
-import { CopilotClient, ToolSet } from "@github/copilot-sdk";
+import { CopilotClient, ToolSet } from "@microsoft/copilot-sdk";
 import type {
   CopilotSession,
   ModelInfo,
   ResumeSessionConfig,
   SessionConfig,
   SessionEvent
-} from "@github/copilot-sdk";
+} from "@microsoft/copilot-sdk";
 import { chooseRuntimeModel, readCopilotProvider, toProviderConfig, type CopilotProvider, type ModelChoice } from "./model-routing";
 import { isMissingSdkSessionError } from "./session-resume-errors";
 import { resolveCopilotTurnIdleTimeoutMs } from "./turn-timeout";
