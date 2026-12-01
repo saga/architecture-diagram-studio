@@ -12,7 +12,7 @@
  * request and the bill on the same model.
  */
 
-import type { ProviderConfig } from "@github/copilot-sdk";
+import type { ProviderConfig } from "@microsoft/copilot-sdk";
 
 export type CopilotProviderMode = "byok" | "github";
 export type CopilotProviderType = "openai" | "azure" | "anthropic";
