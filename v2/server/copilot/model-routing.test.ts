@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { chooseRuntimeModel, describeModelRouting, isModelConfiguredWithoutProvider, readCopilotProvider, toProviderConfig, type CopilotProvider } from "./model-routing";
 
 const github: CopilotProvider = { mode: "github", type: "openai" };
-const byok: CopilotProvider = { mode: "byok", type: "openai", baseUrl: "https://api.deepseek.com/v1", host: "api.deepseek.com", model: "deepseek-flash" };
+const byok: CopilotProvider = { mode: "byok", type: "openai", baseUrl: "https://api.deepseek.com/v1", host: "api.deepseek.com", model: "studio-byok/deepseek-flash" };
 
 describe("readCopilotProvider", () => {
   it("treats a provider base URL as the switch into custom-provider mode", () => {
@@ -39,12 +39,12 @@ describe("readCopilotProvider", () => {
 describe("chooseRuntimeModel", () => {
   it("uses the configured custom model instead of an unrelated stored id", () => {
     const choice = chooseRuntimeModel({ requested: "claude-sonnet-5.5", provider: byok, available: [] });
-    expect(choice).toMatchObject({ model: "deepseek-flash", substituted: true, reason: "byok" });
+    expect(choice).toMatchObject({ model: "studio-byok/deepseek-flash", substituted: true, reason: "byok" });
   });
 
   it("keeps a request that already names the custom model", () => {
     const choice = chooseRuntimeModel({ requested: "deepseek-flash", provider: byok, available: [] });
-    expect(choice).toMatchObject({ model: "deepseek-flash", substituted: false, reason: "byok" });
+    expect(choice).toMatchObject({ model: "studio-byok/deepseek-flash", substituted: false, reason: "byok" });
   });
 
   it("keeps the requested model when GitHub reports it", () => {
@@ -86,7 +86,7 @@ describe("routing diagnostics", () => {
   });
 
   it("flags a model that no custom provider can serve", () => {
-    expect(isModelConfiguredWithoutProvider({ ...github, model: "deepseek-flash" })).toBe(true);
+    expect(isModelConfiguredWithoutProvider({ ...github, model: "studio-byok/deepseek-flash" })).toBe(true);
     expect(isModelConfiguredWithoutProvider(github)).toBe(false);
     expect(isModelConfiguredWithoutProvider(byok)).toBe(false);
   });
@@ -96,16 +96,14 @@ describe("toProviderConfig", () => {
   it("builds the session provider that actually routes traffic away from the Copilot API", () => {
     const config = toProviderConfig({ ...byok, apiKey: "sk-test", wireModel: "deepseek-flash-wire" });
     expect(config).toMatchObject({
-      type: "openai",
-      baseUrl: "https://api.deepseek.com/v1",
-      apiKey: "sk-test",
-      modelId: "deepseek-flash",
-      wireModel: "deepseek-flash-wire"
+      defaultProvider: "studio-byok",
+      providers: [{ name: "studio-byok", type: "openai", baseUrl: "https://api.deepseek.com/v1", apiKey: "sk-test" }],
+      models: [{ provider: "studio-byok", id: "deepseek-flash", modelId: "deepseek-flash", wireModel: "deepseek-flash-wire" }]
     });
   });
 
   it("defaults the wire model to the configured model", () => {
-    expect(toProviderConfig({ ...byok, apiKey: "sk-test" })?.wireModel).toBe("deepseek-flash");
+    expect(toProviderConfig({ ...byok, apiKey: "sk-test" })?.models[0]?.wireModel).toBe("deepseek-flash");
   });
 
   it("sends nothing for GitHub routing", () => {
@@ -114,12 +112,12 @@ describe("toProviderConfig", () => {
 
   it("omits empty credentials instead of sending blank headers", () => {
     const config = toProviderConfig(byok);
-    expect(config && "apiKey" in config).toBe(false);
-    expect(config && "bearerToken" in config).toBe(false);
+    expect(config?.providers[0] && "apiKey" in config.providers[0]).toBe(false);
+    expect(config?.providers[0] && "bearerToken" in config.providers[0]).toBe(false);
   });
 
   it("passes provider-only headers and token limits through", () => {
     const config = toProviderConfig({ ...byok, headers: { "X-Tenant": "studio" }, maxPromptTokens: 64_000, maxOutputTokens: 8_000 });
-    expect(config).toMatchObject({ headers: { "X-Tenant": "studio" }, maxPromptTokens: 64_000, maxOutputTokens: 8_000 });
+    expect(config).toMatchObject({ providers: [{ headers: { "X-Tenant": "studio" } }], models: [{ maxPromptTokens: 64_000, maxOutputTokens: 8_000 }] });
   });
 });
