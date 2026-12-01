@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { randomUUID } from "node:crypto";
-import { defineTool } from "@github/copilot-sdk";
+import { defineTool } from "@microsoft/copilot-sdk";
 import { CopilotRuntime, CopilotSessionBusyError, describeCopilotFailure } from "./runtime";
 import type { ContextUsage, ModelCallUsage, TurnUsageMetrics } from "./runtime";
 import { nativePageAccepts } from "../../src/model/native-edit-operations";
