@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@ant-design/x": "^2.9.0",
-    "@github/copilot-sdk": "^1.0.26",
+    "@microsoft/copilot-sdk": "2.0.4",
     "@xmldom/xmldom": "^0.9.12",
     "antd": "^6.6.5",
     "express": "^5.2.1",
